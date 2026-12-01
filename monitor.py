@@ -303,10 +303,15 @@ class Monitor:
             current_time = time.strftime("%Y-%m-%d %H:%M:%S")
             logger.info(f"🆕 批量通知 {len(new_dynamics)} 条")
 
-            # 最多截前3张图，避免截图过多撑爆浏览器
-            for idx, dyn in enumerate(new_dynamics):
+            # 有正文的不再截图；只给正文为空的最多前3条截图（避免截图过多撑爆浏览器）
+            shot_count = 0
+            for dyn in new_dynamics:
+                if shot_count >= 3:
+                    break
+                if (dyn.get("content") or "").strip():
+                    continue
+                shot_count += 1
                 dyn_id = dyn["dynamic_id"]
-                if idx >= 3: break
                 try:
                     # 高DPI独立context截图，布局不变但分辨率翻倍
                     shot_ctx = await self.browser.new_context(device_scale_factor=2)
@@ -375,10 +380,16 @@ class Monitor:
                     shot_ok = bool(shot) and Path(shot).is_file() and Path(shot).stat().st_size > 0
                 except OSError:
                     shot_ok = False
+                content = dyn.get("content") or ""
                 if shot_ok:
                     fallback_msg = self.comment_renderer.generate_new_dynamic_qq_message(
-                        up_name, dyn['dynamic_id'], qq_url, current_time, "", shot)
+                        up_name, dyn['dynamic_id'], qq_url, current_time, content, shot)
+                elif content.strip():
+                    # 有正文但没截图：正常文本消息，不套"降级模式"文案
+                    fallback_msg = self.comment_renderer.generate_new_dynamic_qq_message(
+                        up_name, dyn['dynamic_id'], qq_url, current_time, content, None)
                 else:
+                    # 既没正文也没截图：才走降级提示
                     fallback_msg = self.comment_renderer.qq_generator.generate_new_dynamic_degraded_message(
                         up_name, dyn['dynamic_id'], current_time)
                 card = self._build_new_dynamic_card(up_name, dyn)

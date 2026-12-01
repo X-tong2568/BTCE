@@ -552,6 +552,7 @@ class EmailRenderer:
                 dyn_id = dyn.get("dynamic_id", "")
                 dyn_url = f"https://t.bilibili.com/{dyn_id}"
                 screenshot_path = dyn.get("screenshot_path", "")
+                content_html = dyn.get("content_html") or ""
 
                 img_html = ""
                 if screenshot_path:
@@ -561,6 +562,15 @@ class EmailRenderer:
                         img_html = f'<img class="image-item" src="data:image/png;base64,{b64}" alt="动态截图">'
                     except Exception:
                         img_html = '<p style="color:#999;">[截图加载失败]</p>'
+                if not img_html:
+                    # 有正文就不截图：邮件直接展示正文；都没有时提示查看原动态
+                    if content_html:
+                        img_html = (
+                            '<div style="text-align:left;line-height:1.7;color:#333;'
+                            f'word-break:break-word;">{content_html}</div>'
+                        )
+                    else:
+                        img_html = '<p style="color:#999;">[正文获取失败，请点击链接查看原动态]</p>'
 
                 items_html += f"""
                 <div class="info-section">

@@ -2,6 +2,29 @@
 
 BTCE 各版本详细变更记录。简表见 [README.md](README.md#版本演进)。
 
+## v5.6 — opus 动态解析与 QQ 通知适配 (2026-12)
+
+- **动态发现补 features**：`feed/space` 请求增加 `features=itemOpusStyle`。
+  不带该参数时，B站对 opus 新样式帖只返回旧结构骨架（`desc=null`），
+  正文和图片不在响应里；本地实测 12 条动态有 8 条属于这种情况。
+- **统一正文解析**：`bili_api` 按
+  `desc.text → desc.rich_text_nodes → opus.summary.text →
+  opus.summary.rich_text_nodes → archive.title` 提取正文；图片合并
+  `major.draw.items` 与 `major.opus.pics`（去重），表情从两处 rich_text_nodes
+  合并生成 `content_html`。
+- **QQ 通知适配**：有正文时 `_build_new_dynamic_card` 使用正文和 opus 图片；
+  有正文动态不再截图；无正文才截前 3 条。截图消息和降级消息都会带正文，
+  有正文但没有截图时发送正常文本消息，不再套「推送超时/降级」文案。
+- **邮件适配**：新动态邮件在无截图时直接展示正文 HTML；正文和截图都没有时
+  提示点击链接查看原动态。
+- **测试**：新增动态解析、QQ 消息、邮件正文兜底测试；全套 35 条 unittest 通过，
+  Python 3.9 语法编译通过。
+- **部署**：只更新 `bili_api.py`、`monitor.py`、`qq_message_generator.py`、
+  `email_renderer.py`，未改动 config；备份在服务器
+  `/root/BTCE2.0/.pre_20261202/`。
+
+AI-assisted: Claude Code (Anthropic)
+
 ## v5.5 — QQ 推送兜底与置顶取消/恢复 (2026-11)
 
 - **纯文本动态**：新动态没有图片和视频封面时，官方通道不再使用远程兜底图发

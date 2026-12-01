@@ -13,9 +13,10 @@ USER_AGENT = (
 )
 
 # 新版 API（2026.06 旧版 api.vc.bilibili.com 已下线，换成 polymer 接口）
+# features=itemOpusStyle：不带时 opus 新样式帖只返回旧结构骨架，正文不在响应里
 FEED_SPACE_URL = (
     "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space"
-    "?host_mid={uid}"
+    "?host_mid={uid}&features=itemOpusStyle"
 )
 
 
@@ -24,9 +25,53 @@ def _escape_html(text: str) -> str:
     return html.escape(text or "", quote=False)
 
 
-def _build_content_html(desc: dict, fallback_text: str) -> str:
+def _normalize_url(url: str) -> str:
+    """把 B站图片地址统一成 https"""
+    url = url or ""
+    if url.startswith("//"):
+        return "https:" + url
+    if url.startswith("http://"):
+        return "https://" + url[len("http://"):]
+    return url
+
+
+def _nodes_to_text(nodes: list) -> str:
+    """把 rich_text_nodes 拼成纯文本（表情用 [表情名]）"""
+    parts = []
+    for node in nodes or []:
+        node_type = node.get("type", "")
+        text = node.get("text", "") or ""
+        if node_type == "RICH_TEXT_NODE_TYPE_EMOJI":
+            emoji = node.get("emoji") or {}
+            parts.append(emoji.get("text") or text)
+        else:
+            parts.append(text)
+    return "".join(parts)
+
+
+def _pick_content(desc: dict, opus_summary: dict, archive_title: str) -> tuple:
+    """
+    按优先级取动态正文，返回 (纯文本, 对应 rich_text_nodes)。
+
+    顺序：desc.text → desc.rich_text_nodes → opus.summary.text
+          → opus.summary.rich_text_nodes → 视频标题
+    """
+    candidates = (
+        (desc.get("text"), desc.get("rich_text_nodes")),
+        (opus_summary.get("text"), opus_summary.get("rich_text_nodes")),
+    )
+    for raw_text, nodes in candidates:
+        text = (raw_text or "").strip()
+        if text:
+            return text, nodes or []
+        text = _nodes_to_text(nodes).strip()
+        if text:
+            return text, nodes or []
+    return (archive_title or "").strip(), []
+
+
+def _build_content_html(nodes: list, fallback_text: str) -> str:
     """把动态富文本节点转成 HTML：B站表情还原成内联图片，归档后可直接显示"""
-    nodes = desc.get("rich_text_nodes") or []
     if not nodes:
         return _escape_html(fallback_text).replace("\n", "<br>")
 
@@ -46,6 +91,51 @@ def _build_content_html(desc: dict, fallback_text: str) -> str:
                 continue
         parts.append(_escape_html(text).replace("\n", "<br>"))
     return "".join(parts)
+
+
+def _parse_item(item: dict) -> dict:
+    """解析单条动态，兼容旧 desc 与 opus 新结构（get_dynamics 与测试共用）"""
+    dyn_id = item.get("id_str", "")
+    dyn_type = item.get("type", "")
+
+    modules = item.get("modules") or {}
+    mod_dyn = modules.get("module_dynamic") or {}
+    desc = mod_dyn.get("desc") if isinstance(mod_dyn.get("desc"), dict) else {}
+    major = mod_dyn.get("major") or {}
+    opus = major.get("opus") or {}
+    opus_summary = opus.get("summary") or {}
+    archive = major.get("archive") or {}
+
+    content, nodes = _pick_content(desc, opus_summary, archive.get("title", ""))
+    content_html = _build_content_html(nodes, content)
+
+    # 图片：旧 draw + 新 opus.pics，去重
+    images = []
+    seen = set()
+    for di in (major.get("draw") or {}).get("items") or []:
+        src = _normalize_url(di.get("src", ""))
+        if src and src not in seen:
+            seen.add(src)
+            images.append(src)
+    for pic in opus.get("pics") or []:
+        src = _normalize_url(pic.get("url", ""))
+        if src and src not in seen:
+            seen.add(src)
+            images.append(src)
+
+    # 视频动态没有 draw 图片，封面在 major.archive.cover
+    cover = _normalize_url(archive.get("cover", ""))
+
+    return {
+        "dynamic_id": dyn_id,
+        "type": dyn_type,
+        "content": content.strip(),
+        "content_html": content_html.strip(),
+        "images": images,
+        "cover": cover,
+        "timestamp": 0,
+        "module_tag": (modules.get("module_tag") or {}).get("text", ""),
+    }
 
 
 class BiliAPI:
@@ -109,48 +199,5 @@ class BiliAPI:
         if not ok:
             return [], False
 
-        result = []
-        for item in items:
-            dyn_id = item.get("id_str", "")
-            dyn_type = item.get("type", "")
-
-            modules = item.get("modules", {})
-            mod_dyn = modules.get("module_dynamic", {})
-
-            # desc 可能为 None（纯图动态）
-            desc = mod_dyn.get("desc") or {}
-            content = desc.get("text", "") or ""
-            content_html = _build_content_html(desc, content)
-
-            # 提取图片列表（漫画/动态图片）
-            major = mod_dyn.get("major") or {}
-            images = []
-            draw_items = (major.get("draw") or {}).get("items", [])
-            for di in draw_items:
-                src = di.get("src", "")
-                if src:
-                    if src.startswith("//"):
-                        src = "https:" + src
-                    elif src.startswith("http://"):
-                        src = src.replace("http://", "https://")
-                    images.append(src)
-
-            # 视频动态没有 draw 图片，封面在 major.archive.cover
-            cover = (major.get("archive") or {}).get("cover", "") or ""
-            if cover.startswith("//"):
-                cover = "https:" + cover
-            elif cover.startswith("http://"):
-                cover = cover.replace("http://", "https://", 1)
-
-            result.append({
-                "dynamic_id": dyn_id,
-                "type": dyn_type,
-                "content": content.strip(),
-                "content_html": content_html.strip(),
-                "images": images,
-                "cover": cover,
-                "timestamp": 0,
-                "module_tag": (modules.get("module_tag") or {}).get("text", ""),
-            })
-
+        result = [_parse_item(item) for item in items]
         return result, True
