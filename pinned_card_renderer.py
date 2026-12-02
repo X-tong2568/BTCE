@@ -652,7 +652,7 @@ def _build_card_html(
     * {{ box-sizing: border-box; }}
     html, body {{ margin: 0; padding: 0; background: #fff; }}
     body {{
-        font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', Arial, sans-serif;
+        font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Color Emoji', Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
     }}
     #card {{
