@@ -313,7 +313,7 @@ async def handle_callback(request: web.Request) -> web.Response:
             return web.json_response({"status": "ok"})
 
         match_push = re.search(
-            r"(开启|关闭)官方推送[\s:：,，]*([A-Za-z0-9_\-]+)?",
+            r"(开启|关闭)官方推送[\s:：,，]*([^\s:：,，]+)?",
             message,
         )
         if match_push:
@@ -585,7 +585,7 @@ async def handle_official_callback(request: web.Request) -> web.Response:
 
     # 开启/关闭官方推送（不写别名时操作当前群）
     match_push = re.search(
-        r"(开启|关闭)官方推送[\s:：,，]*([A-Za-z0-9_\-]+)?",
+        r"(开启|关闭)官方推送[\s:：,，]*([^\s:：,，]+)?",
         content,
     )
     if match_push:
