@@ -1,6 +1,5 @@
 # render_comment.py
 import time
-import asyncio
 from bs4 import BeautifulSoup
 from config import UP_NAME
 from logger_config import logger
@@ -45,10 +44,8 @@ class CommentRenderer:
         except:
             return "未找到置顶评论", [], None
 
-        # 模拟滚动加载更多评论（v4.8 优化：5→3次滚动, 1s→0.5s, 省~4s/轮）
-        for _ in range(3):
-            await page.evaluate("window.scrollBy(0, 1000)")
-            await asyncio.sleep(0.5)
+        # 置顶评论在首屏 DOM 即可抓到，无需滚动加载（2026-12-09 实测：滚动 0 次与
+        # 3 次结果完全一致）；去掉原 3×0.5s 固定等待，每轮省约 1.5s
 
         pinned_comment_html = None
         comment_images = []

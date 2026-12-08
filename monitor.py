@@ -170,7 +170,7 @@ class Monitor:
         return False
 
     async def restart_browser(self, reason="凭证更新触发"):
-        """无条件重启浏览器；reason 仅用于日志区分触发原因（凭证更新 / 连续超时恢复）"""
+        """无条件重启浏览器；reason 仅用于日志区分触发原因（凭证更新 / 连续超时恢复 / 新建页面超时 / 单轮看门狗超时）"""
         logger.info(f"♻️ 强制重启浏览器（{reason}）")
         await self.safe_close_browser()
         await asyncio.sleep(2)
@@ -426,8 +426,19 @@ class Monitor:
         try:
             if not self.context: return False
             # v4.8：页面复用，仅在首次或页面已关闭时创建新页面
+            # v5.7：新建页面加 15s 超时；浏览器半死时 new_page 可能一直不返回，
+            # 直接弃用并重建浏览器，避免主循环静默卡住
             if self.page is None or self.page.is_closed():
-                self.page = await self.context.new_page()
+                try:
+                    self.page = await asyncio.wait_for(self.context.new_page(), timeout=15)
+                except asyncio.TimeoutError:
+                    logger.error("⏰ 新建页面超时，重建浏览器")
+                    self.page = None
+                    try:
+                        await asyncio.wait_for(self.restart_browser("新建页面超时"), timeout=30)
+                    except Exception as e:
+                        logger.error(f"❌ 新建页面超时后重建浏览器失败: {e}")
+                    return False
             page = self.page
             try:
                 current_html, current_images, rpid = await asyncio.wait_for(
@@ -938,10 +949,21 @@ body {{ font-family:'Microsoft YaHei',Arial,sans-serif; margin:0; padding:20px; 
             while self.is_running:
                 cs = time.time()
                 try:
-                    await self.run_monitoring_cycle()
+                    # v5.7：单轮看门狗。正常一轮约 4s，超过 120s 视为卡死：
+                    # 取消本轮并重建浏览器，避免循环静默挂起（日志/告警/日报全部停摆）
+                    await asyncio.wait_for(self.run_monitoring_cycle(), timeout=120)
                     wait = max(0, self.check_interval - (time.time() - cs))
                     logger.info(f"⏰ 下次: {time.strftime('%H:%M:%S', time.localtime(time.time() + wait))} (等{wait:.1f}s)")
                     await asyncio.sleep(wait)
+                except asyncio.TimeoutError:
+                    logger.error(f"⏰ 单轮超过 120 秒（第 {self.loop_count} 轮），强制重建浏览器")
+                    performance_monitor.record_cycle(cycle_number=self.loop_count, success=False, duration=120)
+                    self.page = None
+                    try:
+                        await asyncio.wait_for(self.restart_browser("单轮看门狗超时"), timeout=60)
+                    except Exception as e:
+                        logger.error(f"❌ 看门狗重建浏览器失败: {e}")
+                    continue
                 except KeyboardInterrupt: break
                 except Exception as e:
                     logger.error(f"❌ 循环错误: {e}")
