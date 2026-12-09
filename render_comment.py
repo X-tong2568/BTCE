@@ -39,10 +39,13 @@ class CommentRenderer:
         """
         await page.goto(f"https://t.bilibili.com/{dynamic_id}")
 
+        # 评论区组件 15 秒内没渲染出来 = 瞬态渲染失败（页面本身可能是好的），
+        # 与「组件已渲染但没有置顶标记」严格区分：前者不能被当成“无置顶评论”
         try:
             await page.wait_for_selector("bili-comment-thread-renderer", timeout=15000)
-        except:
-            return "未找到置顶评论", [], None
+        except Exception:
+            logger.warning(f"⚠️ 评论区组件渲染超时: {dynamic_id}")
+            return "评论渲染超时", [], None
 
         # 置顶评论在首屏 DOM 即可抓到，无需滚动加载（2026-12-09 实测：滚动 0 次与
         # 3 次结果完全一致）；去掉原 3×0.5s 固定等待，每轮省约 1.5s
@@ -52,9 +55,11 @@ class CommentRenderer:
         rpid = None
 
         comment_items = await page.query_selector_all("bili-comment-thread-renderer")
+        found_pinned = False
         for item in comment_items:
             top_tag = await item.query_selector("i#top")
             if top_tag:
+                found_pinned = True
                 # 文字+表情 HTML
                 content_element = await item.query_selector("bili-rich-text p#contents")
                 if content_element:
@@ -123,6 +128,10 @@ class CommentRenderer:
 
         if pinned_comment_html:
             return pinned_comment_html.strip(), comment_images, rpid
+        if found_pinned:
+            # 有置顶标记但正文组件没就绪：按瞬态渲染失败处理，不能当作“无置顶”
+            logger.warning(f"⚠️ 置顶评论内容未渲染完成: {dynamic_id}")
+            return "评论渲染超时", [], None
         return "未找到置顶评论", [], None
 
     async def detect_comment_change(self, current_html, current_images, last_html, last_images):

@@ -462,7 +462,13 @@ class Monitor:
                     except Exception as e:
                         logger.error(f"❌ 连续超时后重建浏览器失败: {e}")
                 return False
-            if not current_html or "未找到置顶评论" in current_html:
+            # 瞬态渲染失败（评论组件 15s 没渲染出来）：只跳过本轮，不清空归档游标，
+            # 否则 pinned_rpid 会被误清、下一轮又写回，造成游标抖动
+            if not current_html or "评论渲染超时" in current_html:
+                logger.warning(f"⚠️ 评论区渲染超时 {dynamic_id}（本轮跳过，置顶游标保持不变）")
+                self._timeout_streak = 0
+                return False
+            if "未找到置顶评论" in current_html:
                 logger.warning(f"⚠️ 无置顶评论 {dynamic_id}")
                 self._timeout_streak = 0  # 页面能正常加载，说明页面健康
                 # 首次部署或置顶评论被取消：游标至少要有动态 ID，rpid 显式清空
