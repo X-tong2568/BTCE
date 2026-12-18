@@ -2,6 +2,15 @@
 
 BTCE 各版本详细变更记录。简表见 [README.md](README.md#版本演进)。
 
+## v5.8 — 归档补充 IP属地与评论直达链接 (2026-12)
+
+- **IP属地归档**：`pinned_card_renderer.generate_pinned_card()` 新增可选 `meta_out` 输出参数，评论 API 与 DOM rpid 匹配后带回 `reply_control.location`；`monitor.py` 在置顶评论归档事件的 `extra` 中写入 `location`；`archive_utils.py` 为 ttkj 分组 CSV 增加 `location` 列，MD 元信息增加 `- IP属地：...` 行。
+- **评论直达链接**：置顶评论归档 `source_url` 改为 `https://t.bilibili.com/{dynamic_id}#reply{rpid}`，无 rpid 时回退动态链接。
+- **历史数据补齐**：本地扫描库按评论接口补扫 2022-07-25 之后的 5301 条评论 IP属地；归档仓历史 95 条实时置顶记录来源链接补上评论锚点（`#reply{rpid}`）。
+- **验证**：`python -m unittest discover -s tests` 35 条通过；归档 CSV/MD / MD 元信息生成本地验证通过。
+
+AI-assisted: Claude Code (Anthropic)
+
 ## v5.7 — 置顶评论抓取提速与卡死看门狗加固 (2026-12)
 
 - **问题**：日报与日志分析显示，每轮监控耗时从 7～10 月的 3.0s 涨到 12 月的

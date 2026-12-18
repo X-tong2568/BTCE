@@ -143,9 +143,9 @@ GROUP_NAMES = {
 }
 
 # 分组专属 CSV 列（追加在基础列之后）
-# ttkj 同时承载实时置顶评论，需要记录置顶时间和来源
+# ttkj 同时承载实时置顶评论，需要记录置顶时间、来源和 IP属地
 GROUP_CSV_EXTRA_FIELDS = {
-    "ttkj": ["pinned_at", "source"],
+    "ttkj": ["pinned_at", "source", "location"],
 }
 
 EVENT_TITLES = {
@@ -705,6 +705,8 @@ def _build_meta(job: Dict[str, Any], emojis: List[str]) -> List[str]:
     if event_type == "pinned_comment":
         lines.append(f"- 动态 ID：{extra.get('dynamic_id', '')}")
         lines.append(f"- 评论 rpid：{extra.get('rpid', '') or '未获取'}")
+        if extra.get("location"):
+            lines.append(f"- {extra['location']}")
     elif event_type in ("live_start", "live_end", "title_change"):
         if extra.get("status_tags"):
             lines.append(f"- 特别状态：{_single_line(str(extra['status_tags']))}")
@@ -929,6 +931,7 @@ def _append_csv(
             job["backup_time"] if job["event_type"] == "pinned_comment" else ""
         )
         row["source"] = "btce"
+        row["location"] = str(extra.get("location", "") or "")
     rows.append(row)
 
     out = io.StringIO()

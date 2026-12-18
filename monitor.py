@@ -584,6 +584,7 @@ class Monitor:
         try:
             ct = time.strftime("%Y-%m-%d %H:%M:%S")
             screenshot_path = None
+            card_meta = {}  # 卡片生成时顺带带回 IP属地，用于归档
 
             # screenshot 模式统一先生成卡片；任一通道/归档需要图片就生成一次
             try:
@@ -608,6 +609,7 @@ class Monitor:
                         cookies=await self.context.cookies(),
                         detect_time=ct,
                         output_dir=self.mail_save_dir,
+                        meta_out=card_meta,
                     )
                 except Exception as e:
                     logger.warning(f"卡片生成异常，回退旧截图: {e}")
@@ -666,15 +668,22 @@ class Monitor:
             # ── 4) GitHub 归档（异步，失败不影响推送）──
             try:
                 from archive_utils import archive_event, make_event_key
+                source_url = f"https://t.bilibili.com/{dynamic_id}"
+                if rpid:
+                    source_url += f"#reply{rpid}"
                 archive_event(
                     event_type="pinned_comment",
                     content_html=cur_html,
                     image_urls=cur_img,
                     screenshot_path=screenshot_path,
-                    source_url=f"https://t.bilibili.com/{dynamic_id}",
+                    source_url=source_url,
                     event_time=ct,
                     event_key=make_event_key("pinned_comment", dynamic_id, rpid or "", cur_html),
-                    extra={"dynamic_id": dynamic_id, "rpid": rpid or ""},
+                    extra={
+                        "dynamic_id": dynamic_id,
+                        "rpid": rpid or "",
+                        "location": card_meta.get("location", ""),
+                    },
                     channels=["QQ", "邮件"] + (
                         ["B站"] if AUTO_PUBLISH_ENABLED and BILI_MODE == "screenshot" else []
                     ),

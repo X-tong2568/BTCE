@@ -832,6 +832,7 @@ async def generate_pinned_card(
     cookies: Any,
     detect_time: str,
     output_dir: Optional[Path] = None,
+    meta_out: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """
     生成置顶评论卡片 PNG。
@@ -845,6 +846,7 @@ async def generate_pinned_card(
         cookies: Playwright cookies 列表
         detect_time: 检测时间字符串（ctime 不可用时兜底）
         output_dir: 输出目录，默认 MAIL_SAVE_DIR
+        meta_out: 可选字典；成功后写入 location（IP属地），供归档记录
     Returns:
         PNG 路径；失败返回 None（调用方回退旧截图）
     """
@@ -990,6 +992,8 @@ async def generate_pinned_card(
         else:
             timestamp = _format_ctime(reply.get("ctime"), detect_time)
         location = (reply_control.get("location") or "") if rpid_match else ""
+        if meta_out is not None:
+            meta_out["location"] = location
 
         # 6) 组装 + 渲染
         text_font_size = _pick_text_font_size(content_html, image_urls)
